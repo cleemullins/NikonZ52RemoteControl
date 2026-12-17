@@ -36,6 +36,7 @@ If it prints `SETUP STOPPED`, it also says what to do. One step needs a person: 
 ## If you're changing the code
 - [README.md](README.md#how-its-built) explains the structure, how focus stacking works, and the SDK's problems with their workarounds. **Read the workarounds before changing anything in `camera/`, `camera.py` or `stack.py`:** most of the odd-looking code is one of them.
 - Run `python -m unittest discover tests`. It needs no camera.
+- After changing `camera/nikcam.cpp`, run `build.ps1 -Package` and commit `bin/nikcam.zip` with it. That needs Visual Studio with C++, and the SDK. A test fails if the two don't match.
 - **Never commit** anything from `NikonSDKv2`, or text from its documents. Also never commit `.local`, which holds the token, logs and memory dumps.
 - Test on the real camera sparingly, because of the lens. `tests/test_stack.py` has a simulated lens for focus logic.
 - Add real SDK crashes to [Nikon SDK Crashes.md](Nikon%20SDK%20Crashes.md). The steps are at its end.

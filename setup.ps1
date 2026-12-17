@@ -3,7 +3,7 @@
 Sets up nikcontrol: Python packages, the camera program, the Nikon SDK's configuration and the MCP access token.
 
 .DESCRIPTION
-    powershell -ExecutionPolicy Bypass -File setup.ps1            use the ready-made camera program from GitHub
+    powershell -ExecutionPolicy Bypass -File setup.ps1            use the ready-made camera program in bin\nikcam.zip
     powershell -ExecutionPolicy Bypass -File setup.ps1 -Build     build it here instead (needs Visual Studio with C++)
 
 Safe to run again. Nothing outside this folder changes, except: the SDK's three configuration files in
@@ -12,7 +12,6 @@ Safe to run again. Nothing outside this folder changes, except: the SDK's three 
 param([switch]$Build)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$release = 'https://github.com/cleemullins/NikonZ52RemoteControl/releases/latest/download'
 Set-Location $PSScriptRoot
 
 function Step($text) { Write-Host "`n== $text" -ForegroundColor Cyan }
@@ -46,22 +45,11 @@ Step 'Camera program'
 if ($Build) {
   & powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1
   if ($LASTEXITCODE) { Stop-Setup 'the build failed: see above' }
-} elseif (Test-Path 'build\nikcam.exe') {
-  'already there (delete build\nikcam.exe to download it again)'
 } else {
   New-Item -ItemType Directory -Force build | Out-Null
-  [Net.ServicePointManager]::SecurityProtocol = 'Tls12'
-  try {
-    Invoke-WebRequest "$release/nikcam.exe" -OutFile 'build\nikcam.download' -UseBasicParsing
-    $sum = (Invoke-WebRequest "$release/nikcam.exe.sha256" -UseBasicParsing).Content
-  } catch { Stop-Setup "could not download it ($($_.Exception.Message)). To build it yourself, run setup.ps1 -Build" }
-  if ($sum -is [byte[]]) { $sum = [Text.Encoding]::ASCII.GetString($sum) }
-  if ((Get-FileHash 'build\nikcam.download').Hash -ne $sum.Trim().Split(' ')[0]) {
-    Remove-Item 'build\nikcam.download'
-    Stop-Setup 'the downloaded camera program is damaged: its checksum is wrong. Try again'
-  }
-  Move-Item 'build\nikcam.download' 'build\nikcam.exe'
-  'downloaded, checksum is right'
+  try { Expand-Archive 'bin\nikcam.zip' build -Force }
+  catch { Stop-Setup "could not unpack bin\nikcam.zip into build: $($_.Exception.Message) If the app is running, close it first" }
+  'unpacked from bin\nikcam.zip'
 }
 if (-not (Test-Path "$env:SystemRoot\System32\vcruntime140_1.dll")) {
   Stop-Setup 'the Microsoft Visual C++ Redistributable (x64) is missing: https://aka.ms/vs/17/release/vc_redist.x64.exe'

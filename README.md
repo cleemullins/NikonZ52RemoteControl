@@ -46,7 +46,7 @@ It connects by itself and shows live view.
 | Step | By hand |
 |---|---|
 | Installs the Python packages into `.venv` | `python -m pip install -r requirements.txt` |
-| Downloads the camera program `nikcam.exe` from [the latest release](https://github.com/cleemullins/NikonZ52RemoteControl/releases/latest), and checks its checksum | Build it with `build.ps1`, or run `setup.ps1 -Build`. That needs Visual Studio with the **Desktop development with C++** workload. |
+| Unpacks the camera program `nikcam.exe` from `bin\nikcam.zip` into `build` | Unzip it there yourself. Or build it from source with `build.ps1`, which needs Visual Studio with the **Desktop development with C++** workload. |
 | Copies the SDK's three configuration files to the only folder the SDK reads them from, in your Windows profile. Existing ones are backed up, because other programs built on this SDK use them too. | `tools\install-sdk-config.ps1` |
 | Creates the access token for the MCP server, and puts it in the environment variable `NIKCONTROL_TOKEN` | See [Connect a client](#connect-a-client) |
 
@@ -364,6 +364,7 @@ flowchart LR
 | File | What it's for |
 |---|---|
 | `camera/nikcam.cpp` | The only program that loads the SDK. It takes one command at a time, and logs every SDK call before and after it. |
+| `bin/nikcam.zip` | The same program, ready to run. After changing the source, update it with `build.ps1 -Package`. |
 | `nikcontrol/camera.py` | Runs that program, restarts it after a failure, and restores the camera's state |
 | `nikcontrol/processes.py` | Ends a stuck camera process for certain |
 | `nikcontrol/stack.py` | Focus stacking, and measuring focus positions |
@@ -374,7 +375,7 @@ flowchart LR
 | `tools/` | SDK configuration, crash reading, focus precision test, merging example |
 | `tests/` | Tests that need no camera: `python -m unittest discover tests` |
 
-**Why two languages?** The camera process is C++ because it can then use Nikon's headers straight from your copy of the SDK, instead of repeating Nikon's data structures here. It also keeps crash dumps clean: they contain only the SDK and one small program. Everything else is Python, which is quicker to change. You don't need a compiler, because the setup downloads the finished program.
+**Why two languages?** The camera process is C++ because it can then use Nikon's headers straight from your copy of the SDK, instead of repeating Nikon's data structures here. It also keeps crash dumps clean: they contain only the SDK and one small program. Everything else is Python, which is quicker to change. You don't need a compiler: the finished program is in `bin/nikcam.zip`. It contains none of Nikon's files, and isn't signed.
 
 **Be careful with `tools/focus_test.py`.** It measures a lens's precision with hundreds of focus moves. Once per lens is enough.
 

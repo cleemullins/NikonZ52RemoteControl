@@ -1,5 +1,7 @@
 # Builds the camera process: .\build.ps1   ->  build\nikcam.exe (and nikcam.pdb for reading crash dumps)
-param([string]$Sdk = (Join-Path $PSScriptRoot 'NikonSDKv2\Module\Win'))
+# .\build.ps1 -Package also updates bin\nikcam.zip, the ready-made copy that setup.ps1 uses. Do that after every change
+# to camera\nikcam.cpp: a test checks that the two belong together.
+param([switch]$Package, [string]$Sdk = (Join-Path $PSScriptRoot 'NikonSDKv2\Module\Win'))
 $ErrorActionPreference = 'Stop'
 $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
 if (-not (Test-Path $vswhere)) { throw 'Visual Studio is not installed' }
@@ -18,3 +20,11 @@ $bat = Join-Path $out 'build.cmd'
 & cmd /c $bat
 if ($LASTEXITCODE) { throw "build failed ($LASTEXITCODE)" }
 Get-Item (Join-Path $out 'nikcam.exe') | Select-Object FullName, Length, LastWriteTime | Format-List
+if ($Package) {
+  $text = [IO.File]::ReadAllText($src).Replace("`r`n", "`n")
+  $sum = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($text))).Replace('-', '').ToLower()
+  [IO.File]::WriteAllText((Join-Path $out 'nikcam.source.sha256'), $sum)
+  New-Item -ItemType Directory -Force (Join-Path $PSScriptRoot 'bin') | Out-Null
+  Compress-Archive -Force -DestinationPath (Join-Path $PSScriptRoot 'bin\nikcam.zip') -Path (Join-Path $out 'nikcam.exe'), (Join-Path $out 'nikcam.source.sha256')
+  'updated bin\nikcam.zip'
+}
