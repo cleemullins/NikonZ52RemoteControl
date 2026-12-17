@@ -1,16 +1,14 @@
 """The camera service with its MCP server:  python -m nikcontrol.server      (--stop ends a running one)
 
 It owns the camera. MCP clients use http://127.0.0.1:50510/mcp, the live view window uses /window/... on the same port.
-Only this computer can connect, and every request needs the access token from .local/token.
+Only programs on this computer can connect, and web pages are refused.
 """
 import argparse
 import asyncio
 import functools
-import hmac
 import json
 import logging
 import os
-import secrets
 import sys
 import time
 import urllib.request
@@ -22,12 +20,11 @@ from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 from starlette.responses import JSONResponse, Response
 
-from .camera import LOCAL, LOGS, CameraError
+from .camera import LOGS, CameraError
 from .nef import BadFile
 from .service import SETTINGS, Service
 
 HOST, PORT = "127.0.0.1", int(os.environ.get("NIKCONTROL_PORT", "50510"))
-TOKEN = os.path.join(LOCAL, "token")
 EXPECTED = (CameraError, BadFile, OSError, ValueError)          # problems whose text helps the caller
 
 svc = Service()
@@ -41,18 +38,6 @@ mcp = MCPServer(name="nikcontrol", title="Nikon Z5 II", instructions=(
     "positions count drive steps from the lens's near end stop, larger is further away. If a tool says the camera was "
     "restarted, the Nikon SDK failed and the camera has already been brought back: try again. Focus moves wear the lens: "
     "don't measure or stack more often than the job needs."))
-
-
-def token():
-    try:
-        with open(TOKEN, encoding="ascii") as f:
-            return f.read().strip()
-    except FileNotFoundError:
-        os.makedirs(LOCAL, exist_ok=True)
-        t = secrets.token_urlsafe(32)
-        with open(TOKEN, "x", encoding="ascii") as f:
-            f.write(t)
-        return t
 
 
 def tool(**options):
@@ -340,21 +325,28 @@ async def shutdown(request):
 
 
 class Guard:
-    """Only this computer, and only with the token."""
+    """Programs on this computer may use the service; web pages may not.
+
+    A page in a browser could otherwise send commands to a local service behind the user's back. Browsers always say which
+    page a request comes from (Origin, Sec-Fetch-Site), and a page that points its own domain name at this computer
+    gives itself away by the Host header."""
 
     def __init__(self, app):
-        self.app, self.want = app, f"Bearer {token()}".encode()
+        self.app = app
+
+    @staticmethod
+    def allowed(headers):
+        def local(netloc):
+            return netloc.rsplit(b":", 1)[0] in (b"127.0.0.1", b"localhost")
+        origin = headers.get(b"origin")
+        return (local(headers.get(b"host", b"")) and headers.get(b"sec-fetch-site", b"none") in (b"none", b"same-origin")
+                and (origin is None or (origin.startswith(b"http://") and local(origin[7:]))))
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] == "http":
-            h = dict(scope["headers"])
-            host = h.get(b"host", b"").rsplit(b":", 1)[0]
-            if host not in (b"127.0.0.1", b"localhost") or not hmac.compare_digest(h.get(b"authorization", b""), self.want):
-                await JSONResponse({"error": "not allowed: the access token is missing or wrong"}, 401)(scope, receive, send)
-                return
-        elif scope["type"] != "lifespan":
-            return
-        await self.app(scope, receive, send)
+        if scope["type"] == "http" and not self.allowed(dict(scope["headers"])):
+            await JSONResponse({"error": "not allowed: only programs on this computer can use this, not web pages"}, 403)(scope, receive, send)
+        elif scope["type"] in ("http", "lifespan"):
+            await self.app(scope, receive, send)
 
 
 server = None
@@ -366,7 +358,7 @@ def main():
     p.add_argument("--stop", action="store_true", help="end a running service")
     a = p.parse_args()
     if a.stop:
-        r = urllib.request.Request(f"http://{HOST}:{PORT}/window/shutdown", b"{}", {"Authorization": f"Bearer {token()}"})
+        r = urllib.request.Request(f"http://{HOST}:{PORT}/window/shutdown", b"{}")
         try:
             print(urllib.request.urlopen(r, timeout=10).read().decode())
         except OSError as e:

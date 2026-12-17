@@ -14,16 +14,16 @@ Run this in the repository folder. It's safe to run again, and it says what it d
 powershell -ExecutionPolicy Bypass -File setup.ps1
 ```
 
-If it prints `SETUP STOPPED`, it also says what to do. One step needs a person: **downloading Nikon's SDK**, because Nikon's licence has to be accepted. Ask the user to do that, and don't look for the SDK elsewhere.
+It needs Windows and Python 3.12 or later; everything else is included. If it prints `SETUP STOPPED`, it also says what to do.
 
 ## 3. Start and connect
 1. Start the service, and leave it running:
-   - with a window the user can watch: `start.cmd`
-   - without one: `start.cmd -headless`
+   - with a window the user can watch: `.\start.cmd`
+   - without one: `.\start.cmd -headless`
 2. Connect to it:
-   - **Claude Code in this folder:** `.mcp.json` is already here. The user has to approve it and restart the session, so that the token set in step 2 is picked up.
+   - **Claude Code in this folder:** `.mcp.json` is already here. The user has to approve it, and may have to restart the session.
    - **Claude Code in another project:** copy `.mcp.json` there. Copy `.claude/skills/nikon-camera` too.
-   - **Anything else:** `http://127.0.0.1:50510/mcp`, streamable HTTP, with the header `Authorization: Bearer <token>`. The token is in the environment variable `NIKCONTROL_TOKEN`. Never print it, or write it into a file that gets committed.
+   - **Anything else:** `http://127.0.0.1:50510/mcp`, streamable HTTP. No login or token is needed.
 
 ## 4. Operate the camera
 **Read [the skill](.claude/skills/nikon-camera/SKILL.md) first.** The essentials:
@@ -37,6 +37,6 @@ If it prints `SETUP STOPPED`, it also says what to do. One step needs a person: 
 - [README.md](README.md#how-its-built) explains the structure, how focus stacking works, and the SDK's problems with their workarounds. **Read the workarounds before changing anything in `camera/`, `camera.py` or `stack.py`:** most of the odd-looking code is one of them.
 - Run `python -m unittest discover tests`. It needs no camera.
 - After changing `camera/nikcam.cpp`, run `build.ps1 -Package` and commit `bin/nikcam.zip` with it. That needs Visual Studio with C++, and the SDK. A test fails if the two don't match.
-- **Never commit** anything from `NikonSDKv2`, or text from its documents. Also never commit `.local`, which holds the token, logs and memory dumps.
+- **Never commit** the SDK's documents, headers or sample code (`NikonSDKv2`), or text from them. Only the runtime files listed in [NOTICE.md](NOTICE.md) belong here, inside `bin/nikcam.zip`. Also never commit `.local`, which holds logs and memory dumps.
 - Test on the real camera sparingly, because of the lens. `tests/test_stack.py` has a simulated lens for focus logic.
 - Add real SDK crashes to [Nikon SDK Crashes.md](Nikon%20SDK%20Crashes.md). The steps are at its end.

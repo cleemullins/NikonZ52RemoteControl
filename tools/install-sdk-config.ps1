@@ -7,7 +7,7 @@ $ErrorActionPreference = 'Stop'
 $root   = Split-Path $PSScriptRoot
 $target = Join-Path $env:LOCALAPPDATA 'Nikon\NXTether'
 $files  = 'DC_PTP_Config.config', 'MaidLayer.config', 'RangeValue.config'
-$source = if ($Restore) { (Resolve-Path $Restore).Path } else { Join-Path $root 'NikonSDKv2\Module\Win\BinaryFile' }
+$source = if ($Restore) { (Resolve-Path $Restore).Path } else { Join-Path $root 'build\nikon' }
 
 foreach ($f in $files) { if (-not (Test-Path (Join-Path $source $f))) { throw "missing $f in $source" } }
 if (Get-Process ControlMyNikon, NXTether -ErrorAction SilentlyContinue) { throw 'close ControlMyNikon and NX Tether first' }

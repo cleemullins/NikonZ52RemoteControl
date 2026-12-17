@@ -25,18 +25,18 @@ It was built for long, unattended jobs with many focus stacks, so it puts two th
 
 ### What you need
 - Windows 11 (64-bit) and a Nikon Z5 II on a USB cable.
-- **The Nikon Remote SDK v2**, downloaded [from Nikon](https://sdk.nikonimaging.com/apply/) under its own licence. It isn't included here. The page is in Japanese, so let your browser translate it.
 - Python 3.12 or later. It was built and tested with 3.15.
+
+Everything else is included: the camera program is already built, and Nikon's runtime files come with it.
 
 ### Set up
 1. **Get this repository,** with `git clone` or **Code > Download ZIP**.
-2. **Put the SDK in place.** Unpack it into this folder, so that `NikonSDKv2\Module\Win\BinaryFile` exists. Git ignores it.
-3. **Run the setup** in this folder:
+2. **Run the setup** in its folder:
    ```powershell
    powershell -ExecutionPolicy Bypass -File setup.ps1
    ```
-4. **Prepare the camera.** Set it to **AF-S**, with the lens switch on **A** or **M/A**. The camera refuses focus commands in manual focus. Close other camera programs.
-5. **Open the window:** double-click `start.cmd`.
+3. **Prepare the camera.** Set it to **AF-S**, with the lens switch on **A** or **M/A**. The camera refuses focus commands in manual focus. Close other camera programs.
+4. **Open the window:** double-click `start.cmd`.
 
 It connects by itself and shows live view.
 
@@ -46,9 +46,10 @@ It connects by itself and shows live view.
 | Step | By hand |
 |---|---|
 | Installs the Python packages into `.venv` | `python -m pip install -r requirements.txt` |
-| Unpacks the camera program `nikcam.exe` from `bin\nikcam.zip` into `build` | Unzip it there yourself. Or build it from source with `build.ps1`, which needs Visual Studio with the **Desktop development with C++** workload. |
+| Unpacks `bin\nikcam.zip` into `build`: the camera program, and the Nikon files it needs | Unzip it there yourself |
 | Copies the SDK's three configuration files to the only folder the SDK reads them from, in your Windows profile. Existing ones are backed up, because other programs built on this SDK use them too. | `tools\install-sdk-config.ps1` |
-| Creates the access token for the MCP server, and puts it in the environment variable `NIKCONTROL_TOKEN` | See [Connect a client](#connect-a-client) |
+
+**To build the camera program yourself,** you need the Nikon Remote SDK v2 [from Nikon](https://sdk.nikonimaging.com/apply/), unpacked so that `NikonSDKv2\Module\Win\HeaderFile` exists, and Visual Studio with the **Desktop development with C++** workload. Then run `setup.ps1 -Build`.
 
 </details>
 
@@ -95,20 +96,13 @@ To stop it, press Ctrl+C there.
 | | |
 |---|---|
 | Address | `http://127.0.0.1:50510/mcp` (streamable HTTP) |
-| Access | Only from this computer, and only with the access token |
-| Token | Created on first start, in `.local\token`. Treat it like a password. |
+| Access | Programs on this computer only. Requests from web pages are refused. There's no password or token. |
 | Port | Set the environment variable `NIKCONTROL_PORT` to use another one |
 | Log | `.local\logs\server.log` |
 
 ### Connect a client
 
 **The easy way:** open an agent such as Claude Code in this folder and say *"Use this"*. [AGENTS.md](AGENTS.md) tells it what to do.
-
-The setup puts the access token in the environment variable `NIKCONTROL_TOKEN`. **Restart your client after the setup,** so that it sees it. If you did the setup by hand, set it yourself:
-
-```powershell
-[Environment]::SetEnvironmentVariable('NIKCONTROL_TOKEN', (Get-Content .local\token), 'User')
-```
 
 **Claude Code, in this folder:** nothing more to do. It reads [.mcp.json](.mcp.json) and asks for your approval.
 
@@ -117,16 +111,12 @@ The setup puts the access token in the environment variable `NIKCONTROL_TOKEN`. 
 ```json
 {
   "mcpServers": {
-    "nikon": {
-      "type": "http",
-      "url": "http://127.0.0.1:50510/mcp",
-      "headers": { "Authorization": "Bearer ${NIKCONTROL_TOKEN}" }
-    }
+    "nikon": { "type": "http", "url": "http://127.0.0.1:50510/mcp" }
   }
 }
 ```
 
-**Other clients:** any MCP client works if it supports streamable HTTP and can send the header `Authorization: Bearer <token>`.
+**Other clients:** any MCP client that supports streamable HTTP. Give it the address above.
 
 ### Tools
 
@@ -299,7 +289,7 @@ python tools\merge_stack.py c:\images\run1\stack_001.json
 | "the camera process was restarted" | The SDK crashed, and the camera is already back. Try again. |
 | "could not bring the camera back" | Switch the camera off and on, then connect again. |
 | "the camera is busy" | Something is running. `get_job` shows what, and `cancel_job` stops it. |
-| A connection is refused as "not allowed" | The access token is missing or wrong. |
+| A connection is refused as "not allowed" | It came from a web page. Use a program on this computer, with the address `127.0.0.1`. |
 
 Each SDK failure leaves a folder in `.local\failures` with our log, the SDK's log, the settings at the time and a memory dump. `python tools\read_crash.py <folder>` prints what happened, without a debugger.
 
@@ -364,7 +354,7 @@ flowchart LR
 | File | What it's for |
 |---|---|
 | `camera/nikcam.cpp` | The only program that loads the SDK. It takes one command at a time, and logs every SDK call before and after it. |
-| `bin/nikcam.zip` | The same program, ready to run. After changing the source, update it with `build.ps1 -Package`. |
+| `bin/nikcam.zip` | The same program, ready to run, with the Nikon files it needs. After changing the source, update it with `build.ps1 -Package`. |
 | `nikcontrol/camera.py` | Runs that program, restarts it after a failure, and restores the camera's state |
 | `nikcontrol/processes.py` | Ends a stuck camera process for certain |
 | `nikcontrol/stack.py` | Focus stacking, and measuring focus positions |
@@ -375,7 +365,7 @@ flowchart LR
 | `tools/` | SDK configuration, crash reading, focus precision test, merging example |
 | `tests/` | Tests that need no camera: `python -m unittest discover tests` |
 
-**Why two languages?** The camera process is C++ because it can then use Nikon's headers straight from your copy of the SDK, instead of repeating Nikon's data structures here. It also keeps crash dumps clean: they contain only the SDK and one small program. Everything else is Python, which is quicker to change. You don't need a compiler: the finished program is in `bin/nikcam.zip`. It contains none of Nikon's files, and isn't signed.
+**Why two languages?** The camera process is C++ because it can then use Nikon's headers directly when it's built, instead of repeating Nikon's data structures here. It also keeps crash dumps clean: they contain only the SDK and one small program. Everything else is Python, which is quicker to change. You don't need a compiler: the finished program is in `bin/nikcam.zip`. It isn't signed.
 
 **Be careful with `tools/focus_test.py`.** It measures a lens's precision with hundreds of focus moves. Once per lens is enough.
 
@@ -389,8 +379,8 @@ The full list of goals is in [docs/requirements.md](docs/requirements.md).
 
 ## Licence
 
-The code is under the [MIT License](LICENSE). That doesn't cover the Nikon SDK, which you get from Nikon under its own licence.
+This project's own code is under the [MIT License](LICENSE). **That doesn't cover Nikon's files.** `bin/nikcam.zip` includes unchanged runtime files from the Nikon Remote SDK v2.2.0, which belong to Nikon Corporation and are covered by its SDK licence. See [NOTICE.md](NOTICE.md).
 
-**For contributors:** don't commit the SDK's libraries, headers, sample code or documents, and don't copy text from them.
+**For contributors:** don't commit the SDK's documents, headers or sample code, and don't copy text from them.
 
 This is an independent project. It is not made or endorsed by Nikon.

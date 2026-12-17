@@ -1,6 +1,6 @@
 # Builds the camera process: .\build.ps1   ->  build\nikcam.exe (and nikcam.pdb for reading crash dumps)
 # .\build.ps1 -Package also updates bin\nikcam.zip, the ready-made copy that setup.ps1 uses. Do that after every change
-# to camera\nikcam.cpp: a test checks that the two belong together.
+# to camera\nikcam.cpp: a test checks that the two belong together. The zip also holds the SDK's runtime files (NOTICE.md).
 param([switch]$Package, [string]$Sdk = (Join-Path $PSScriptRoot 'NikonSDKv2\Module\Win'))
 $ErrorActionPreference = 'Stop'
 $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
@@ -24,7 +24,12 @@ if ($Package) {
   $text = [IO.File]::ReadAllText($src).Replace("`r`n", "`n")
   $sum = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($text))).Replace('-', '').ToLower()
   [IO.File]::WriteAllText((Join-Path $out 'nikcam.source.sha256'), $sum)
-  New-Item -ItemType Directory -Force (Join-Path $PSScriptRoot 'bin') | Out-Null
-  Compress-Archive -Force -DestinationPath (Join-Path $PSScriptRoot 'bin\nikcam.zip') -Path (Join-Path $out 'nikcam.exe'), (Join-Path $out 'nikcam.source.sha256')
+  $nikon = Join-Path $out 'nikon'
+  New-Item -ItemType Directory -Force (Join-Path $PSScriptRoot 'bin'), $nikon | Out-Null
+  # Only what the app needs to run. Never the SDK's documents, headers or samples.
+  foreach ($f in 'ControlServiceLayer.dll', 'NkdPTP.dll', 'NkRoyalmile.dll', 'dnssd.dll', 'DC_PTP_Config.config', 'MaidLayer.config', 'RangeValue.config') {
+    Copy-Item (Join-Path $Sdk "BinaryFile\$f") $nikon -Force
+  }
+  Compress-Archive -Force -DestinationPath (Join-Path $PSScriptRoot 'bin\nikcam.zip') -Path (Join-Path $out 'nikcam.exe'), (Join-Path $out 'nikcam.source.sha256'), $nikon, (Join-Path $PSScriptRoot 'NOTICE.md')
   'updated bin\nikcam.zip'
 }

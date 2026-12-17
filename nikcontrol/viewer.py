@@ -42,15 +42,13 @@ class Remote:
     """The camera service, from the window's side. Each thread has its own connection."""
 
     def __init__(self):
-        self.local, self.token = threading.local(), None
+        self.local = threading.local()
         self.frame, self.stop = None, threading.Event()
 
     def start(self):
         """Makes sure the service is running."""
         for attempt in range(60):
             try:
-                from .server import token
-                self.token = self.token or token()
                 self.call("brief", timeout=3)
                 break
             except OSError:
@@ -69,7 +67,7 @@ class Remote:
             if fresh:
                 c = self.local.c = http.client.HTTPConnection("127.0.0.1", PORT, timeout=timeout)
             try:
-                c.request(method, path, body, {"Authorization": f"Bearer {self.token}"})
+                c.request(method, path, body)
                 r = c.getresponse()
                 return r, r.read()
             except (OSError, http.client.HTTPException) as e:

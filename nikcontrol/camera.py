@@ -31,7 +31,7 @@ from . import nef, processes
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXE = os.path.join(ROOT, "build", "nikcam.exe")
-SDK = os.environ.get("NIKON_SDK_BIN") or os.path.join(ROOT, "NikonSDKv2", "Module", "Win", "BinaryFile")
+SDK = os.environ.get("NIKON_SDK_BIN") or os.path.join(ROOT, "build", "nikon")
 LOCAL = os.path.join(ROOT, ".local")
 LOGS = os.path.join(LOCAL, "logs")
 FAILURES = os.path.join(LOCAL, "failures")

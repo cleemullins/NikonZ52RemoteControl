@@ -5,7 +5,7 @@ description: Operates a Nikon Z5 II through the nikcontrol MCP server (tools suc
 
 # Operating the camera
 
-The tools come from the `nikon` MCP server of nikcontrol. If they're missing, the server isn't running or connected: run `start.cmd` in the nikcontrol folder to open the window and start the service, or `start.cmd -headless` for the service alone. Setup is in its AGENTS.md.
+The tools come from the `nikon` MCP server of nikcontrol. If they're missing, the server isn't running or connected: run `.\start.cmd` in the nikcontrol folder to open the window and start the service, or `.\start.cmd -headless` for the service alone. Setup is in its AGENTS.md.
 
 ## Always
 - **Start with `get_state`,** and call `connect` if it isn't connected.
