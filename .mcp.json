@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "nikon": {
+      "type": "http",
+      "url": "http://127.0.0.1:50510/mcp",
+      "headers": { "Authorization": "Bearer ${NIKCONTROL_TOKEN}" }
+    }
+  }
+}

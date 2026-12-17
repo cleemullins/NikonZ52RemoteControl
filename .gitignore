@@ -1,0 +1,24 @@
+# Nikon SDK: confidential, never commit any of it
+/NikonSDKv2/
+*.dll
+MaidLayer.config
+RangeValue.config
+DC_PTP_Config.config
+
+# Local files: settings, backups, logs, dumps, pictures
+/.local/
+*.log
+*.dmp
+*.nef
+*.NEF
+*.jpg
+!/docs/images/*.jpg
+/.claude/settings.local.json
+
+# Builds
+/build/
+/out/
+.vs/
+__pycache__/
+*.pyc
+.venv/

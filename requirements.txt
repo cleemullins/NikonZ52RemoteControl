@@ -1,0 +1,6 @@
+mcp>=2.3,<3
+uvicorn
+numpy
+opencv-python-headless>=4.10
+pillow
+rawpy                           # only for clipping in check_image
