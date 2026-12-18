@@ -8,10 +8,19 @@
 //           type 'F'  a live view frame: u32 JSON length, JSON (the frame's header), JPEG bytes
 // stdin closing ends the program, so it never outlives its parent.
 //
+//   nikcam.exe mtp OPERATION [PARAMETER ...]        numbers, e.g.  nikcam.exe mtp 0x90C3 0
+//
+// Sends one command without data straight to the camera through Windows, WITHOUT loading the Nikon SDK, and prints
+// the answer as one line of JSON. For what the SDK doesn't offer on this camera, such as deleting the pictures the
+// camera still holds in its memory (0x90C3, parameter 0) after a transfer that never finished.
+//
 // Every SDK call is logged before it starts and after it returns, and each line goes straight to
 // Windows, so the log shows what was in progress if the SDK takes this process down.
 #include <windows.h>
 #include <werapi.h>
+#include <PortableDeviceApi.h>
+#include <PortableDevice.h>
+#include <WpdMtpExtensions.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -27,6 +36,9 @@
 #include <vector>
 #include "Maid3d1.h"
 #include "Maid3.h"
+
+#pragma comment(lib, "PortableDeviceGUIDs.lib")
+#pragma comment(lib, "ole32.lib")
 
 using std::string;
 using std::vector;
@@ -630,7 +642,83 @@ static void fatal(const string& s) {
     quitNow(2);
 }
 
+// ---------------------------------------------------------------- a command without the SDK
+static int mtpFail(const char* what, HRESULT hr) {
+    printf("{\"ok\":false,\"error\":\"%s\",\"hresult\":\"0x%08lx\"}\n", what, (unsigned long)hr);
+    return 1;
+}
+
+static int mtpCommand(int argc, wchar_t** argv) {
+    HRESULT hr = CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    if (FAILED(hr)) return mtpFail("starting COM", hr);
+    IPortableDeviceManager* mgr = NULL;
+    hr = CoCreateInstance(CLSID_PortableDeviceManager, NULL, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&mgr));
+    if (FAILED(hr)) return mtpFail("listing devices", hr);
+    DWORD n = 0;
+    mgr->GetDevices(NULL, &n);
+    vector<PWSTR> ids(n ? n : 1, NULL);
+    if (n && FAILED(hr = mgr->GetDevices(ids.data(), &n))) return mtpFail("listing devices", hr);
+    PWSTR id = NULL;
+    for (DWORD i = 0; i < n && !id; i++) {
+        std::wstring low = ids[i];
+        for (auto& ch : low) ch = towlower(ch);
+        if (low.find(L"vid_04b0") != std::wstring::npos) id = ids[i];           // Nikon's USB vendor number
+    }
+    if (!id) return mtpFail("no Nikon camera found", 0);
+
+    IPortableDeviceValues* client = NULL;
+    IPortableDevice* dev = NULL;
+    IPortableDeviceValues* cmd = NULL;
+    IPortableDevicePropVariantCollection* params = NULL;
+    if (FAILED(hr = CoCreateInstance(CLSID_PortableDeviceValues, NULL, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&client))) ||
+        FAILED(hr = CoCreateInstance(CLSID_PortableDeviceFTM, NULL, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dev))) ||
+        FAILED(hr = CoCreateInstance(CLSID_PortableDeviceValues, NULL, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&cmd))) ||
+        FAILED(hr = CoCreateInstance(CLSID_PortableDevicePropVariantCollection, NULL, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&params))))
+        return mtpFail("preparing the command", hr);
+    client->SetStringValue(WPD_CLIENT_NAME, L"nikcam");
+    client->SetUnsignedIntegerValue(WPD_CLIENT_MAJOR_VERSION, 1);
+    client->SetUnsignedIntegerValue(WPD_CLIENT_MINOR_VERSION, 0);
+    client->SetUnsignedIntegerValue(WPD_CLIENT_REVISION, 0);
+    if (FAILED(hr = dev->Open(id, client))) return mtpFail("opening the camera", hr);
+
+    ULONG op = wcstoul(argv[2], NULL, 0);
+    cmd->SetGuidValue(WPD_PROPERTY_COMMON_COMMAND_CATEGORY, WPD_COMMAND_MTP_EXT_EXECUTE_COMMAND_WITHOUT_DATA_PHASE.fmtid);
+    cmd->SetUnsignedIntegerValue(WPD_PROPERTY_COMMON_COMMAND_ID, WPD_COMMAND_MTP_EXT_EXECUTE_COMMAND_WITHOUT_DATA_PHASE.pid);
+    cmd->SetUnsignedIntegerValue(WPD_PROPERTY_MTP_EXT_OPERATION_CODE, op);
+    for (int i = 3; i < argc; i++) {
+        PROPVARIANT v;
+        PropVariantInit(&v);
+        v.vt = VT_UI4;
+        v.ulVal = wcstoul(argv[i], NULL, 0);
+        params->Add(&v);
+    }
+    cmd->SetIPortableDevicePropVariantCollectionValue(WPD_PROPERTY_MTP_EXT_OPERATION_PARAMS, params);
+    IPortableDeviceValues* res = NULL;
+    if (FAILED(hr = dev->SendCommand(0, cmd, &res))) return mtpFail("sending the command", hr);
+    HRESULT done = E_FAIL;
+    res->GetErrorValue(WPD_PROPERTY_COMMON_HRESULT, &done);
+    if (FAILED(done)) return mtpFail("the driver refused the command", done);
+    ULONG code = 0;
+    res->GetUnsignedIntegerValue(WPD_PROPERTY_MTP_EXT_RESPONSE_CODE, &code);
+    string out = "[";
+    IPortableDevicePropVariantCollection* back = NULL;
+    if (SUCCEEDED(res->GetIPortableDevicePropVariantCollectionValue(WPD_PROPERTY_MTP_EXT_RESPONSE_PARAMS, &back)) && back) {
+        DWORD k = 0;
+        back->GetCount(&k);
+        for (DWORD i = 0; i < k; i++) {
+            PROPVARIANT v;
+            PropVariantInit(&v);
+            if (SUCCEEDED(back->GetAt(i, &v))) out += (i ? "," : "") + std::to_string(v.ulVal);
+        }
+    }
+    // 0x2001 is "OK"; 0x2019 "busy". The others are in the camera's command document.
+    printf("{\"ok\":%s,\"operation\":\"0x%04lx\",\"response\":\"0x%04lx\",\"values\":%s]}\n", code == 0x2001 ? "true" : "false", op, code, out.c_str());
+    dev->Close();
+    return code == 0x2001 ? 0 : 1;
+}
+
 int wmain(int argc, wchar_t** argv) {
+    if (argc >= 3 && !wcscmp(argv[1], L"mtp")) return mtpCommand(argc, argv);
     if (argc < 3) { fwprintf(stderr, L"usage: nikcam SDK_BINARY_FOLDER LOG_FILE\n"); return 2; }
     // Keep the real stdout for packets only; anything the SDK prints goes nowhere.
     DuplicateHandle(GetCurrentProcess(), GetStdHandle(STD_OUTPUT_HANDLE), GetCurrentProcess(), &g_out, 0, FALSE, DUPLICATE_SAME_ACCESS);

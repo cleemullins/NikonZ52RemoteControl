@@ -146,7 +146,7 @@ To stop it, press Ctrl+C there.
 | `get_preview` | Show a saved picture, or part of it |
 | `check_image` | Sharpness, resolution, and clipping from the raw data |
 | `check_stack` | Which slice is sharpest at each point |
-| `get_diagnostics` | Recent SDK failures, and where their logs are |
+| `get_diagnostics` | Recent SDK failures, where their logs are, and whether the camera's memory could be cleared at the last connect |
 
 ### Example: a focus stack from start to finish
 
@@ -307,6 +307,7 @@ These come from building this app on **Remote SDK v2.2.0** with a Z5 II. They're
 |---|---|
 | **The SDK crashes at random.** It uses an object that has already been freed, on one of its own threads, usually while live view is on. Four times in the first 35 minutes of running time. Details: [Nikon SDK Crashes](Nikon%20SDK%20Crashes.md). | The SDK runs in a process of its own. After a crash it's replaced, and the settings, zoom and live view are restored. |
 | **It can hang while closing.** Windows then can't end the process, and every new one hangs while starting. Switching the camera off and on doesn't help. | The process ends without running the SDK's cleanup. If one still gets stuck, its last threads are ended directly. Leftovers are cleared before connecting. |
+| **A picture left in the camera's memory makes the SDK hang** right after it connects. That happens when a transfer never finished, for example because the SDK failed during it. It's reproducible: 5 of 5 tries. One such hang left the camera unable to deliver pictures until it was switched off and on. | Before every connect, it tells the camera to delete what it still holds. The SDK has no command for that on the Z5 II, so the camera program sends the camera's own (`0x90C3`) through Windows, without the SDK. 0 hangs in 7 tries. Details: [hang 3](Nikon%20SDK%20Crashes.md#hang-3-a-picture-left-in-the-cameras-memory-reproducible). |
 | **After a crash, the camera is still in live view,** and the SDK refuses to start it again. | Any leftover live view is stopped first. |
 
 ### "Done" doesn't mean done
@@ -353,7 +354,7 @@ flowchart LR
 
 | File | What it's for |
 |---|---|
-| `camera/nikcam.cpp` | The only program that loads the SDK. It takes one command at a time, and logs every SDK call before and after it. |
+| `camera/nikcam.cpp` | The only program that loads the SDK. It takes one command at a time, and logs every SDK call before and after it. With `mtp` as its first argument, it sends one raw command to the camera without loading the SDK. |
 | `bin/nikcam.zip` | The same program, ready to run, with the Nikon files it needs. After changing the source, update it with `build.ps1 -Package`. |
 | `nikcontrol/camera.py` | Runs that program, restarts it after a failure, and restores the camera's state |
 | `nikcontrol/processes.py` | Ends a stuck camera process for certain |

@@ -166,6 +166,21 @@ def _tail(src, dst, size=5_000_000):
         o.write(s.read())
 
 
+def clear_memory(timeout=20):
+    """Deletes the pictures that the camera still holds in its memory, waiting to be collected.
+
+    A picture is left there when its transfer never finished, for example because the SDK failed. The SDK then hangs
+    soon after it connects (reproduced 4 times out of 5, 2026-12-17), or connects but never gets another picture.
+    The SDK has no command for this on the Z5 II, so nikcam sends the camera's own (DeleteImagesInSdram, 0x90C3, with
+    0 for "all") through Windows, without loading the SDK. Never raises: returns {"ok": bool, "response" or "error"}."""
+    try:
+        out = subprocess.run([EXE, "mtp", "0x90C3", "0"], capture_output=True, text=True, timeout=timeout,
+                             creationflags=subprocess.CREATE_NO_WINDOW).stdout
+        return json.loads(out.strip().splitlines()[-1])
+    except (OSError, subprocess.TimeoutExpired, ValueError, IndexError) as e:
+        return {"ok": False, "error": f"{type(e).__name__}: {e}"[:200]}
+
+
 class Camera:
     def __init__(self, on_event=None, on_status=None):
         self._event = on_event or (lambda e: None)
@@ -177,6 +192,7 @@ class Camera:
         self._want_open = False
         self.device = None
         self.failures = []
+        self.memory_cleared = None              # the answer to the last clear_memory()
         self.focus_moves = 0                    # every move wears the lens a little: keep an eye on it
         self.stalls = 0                         # times live view stopped without an error
         self._frame, self._frame_cv = None, threading.Condition()
@@ -314,6 +330,9 @@ class Camera:
             if time.time() > deadline:
                 raise CameraError("no camera found: check that it's on, connected by USB, and not used by another program")
             time.sleep(0.5)
+        self.memory_cleared = clear_memory()
+        if not self.memory_cleared.get("ok"):
+            self._status(f"couldn't clear the camera's memory: {self.memory_cleared.get('error') or self.memory_cleared.get('response')}")
         self._must("connect", devs[0]["id"])
         self.device = devs[0]
 

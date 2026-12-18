@@ -551,7 +551,7 @@ class Service:
         return [{"point": list(p), "sharpest_slice": c["slice"], "covered": c["slice"] is not None, "curve": c["curve"]} for p, c in zip(points, r)]
 
     def diagnostics(self):
-        return {"sdk_failures": [{k: f[k] for k in ("when", "kind", "exit_code", "command", "ran_for_s", "folder")} for f in self.cam.failures],
+        return {"camera_memory_cleared_at_connect": self.cam.memory_cleared, "sdk_failures": [{k: f[k] for k in ("when", "kind", "exit_code", "command", "ran_for_s", "folder")} for f in self.cam.failures],
                 "live_view_stalls": self.cam.stalls, "recent": [f"{t}  {s}" for t, s in self.notes[-25:]]}
 
 

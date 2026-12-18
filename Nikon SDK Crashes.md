@@ -6,7 +6,7 @@ A record of the crashes inside Nikon's Remote SDK that this project has run into
 
 | | |
 |---|---|
-| Crashes so far | 4, on 2026-12-16 and 2026-12-17, plus two hangs ([1](#hang-1-2026-12-17-0009), [2](#hang-2-2026-12-17-123937)) |
+| Crashes so far | 4, on 2026-12-16 and 2026-12-17, plus three kinds of hang ([1](#hang-1-2026-12-17-0009), [2](#hang-2-2026-12-17-123937), [3](#hang-3-a-picture-left-in-the-cameras-memory-reproducible)). Hang 3 can be reproduced, and the app now prevents it. |
 | Fault | The SDK's USB worker thread uses a Windows Portable Devices object that appears to have been freed already |
 | Where | `NkdPTP.dll` > `NkRoyalmile.dll` (`SendCommand`) > `PortableDeviceApi.dll` > `PortableDeviceTypes.dll` |
 | Root cause | **Not confirmed** |
@@ -48,6 +48,7 @@ This is an interpretation, not a confirmed cause.
 - The SDK runs in a process of its own (`camera/nikcam.cpp`), which is replaced after a crash or a hang.
 - If the process is stuck and Windows can't end it, its last threads are ended directly, and leftovers from an earlier session are cleared before connecting (`nikcontrol/processes.py`).
 - After a focus move, the app waits before asking whether the camera is ready, instead of asking continuously. This was added after crash 1, when about two thirds of all calls were such questions. Crash 2 happened with the change in place, so it's not a cure.
+- Before every connect, the app deletes the pictures the camera still holds in its memory. Without that, the SDK hangs right after connecting ([hang 3](#hang-3-a-picture-left-in-the-cameras-memory-reproducible)).
 - Every failure is saved with the logs and a memory dump in `.local/failures`, which is not part of the repository.
 
 ---
@@ -219,6 +220,45 @@ In the dump, the thread that called the SDK waits inside `ControlServiceLayer.dl
 **What didn't help:** disconnecting and connecting again, a new camera process, and a 200 second rest.
 
 **What fixed it:** switching the camera off and on. The app can't do that by itself, so this failure stops an unattended run.
+
+---
+
+## Hang 3: a picture left in the camera's memory (reproducible)
+
+Found on 2026-12-17 while looking for a way to clear the camera after hang 2. **This is the only failure so far that happens every time.**
+
+**The bug:** when the camera saves to the computer, each picture waits in the camera's memory until the computer collects it. If a picture is still waiting there when the SDK connects, the SDK hangs within a second or two, in whatever it's asked next.
+
+**Steps to reproduce:**
+
+1. With the SDK disconnected, take a picture into the camera's memory and don't collect it. The test sent the camera's own command for that, `InitiateCaptureRecInSdram` (`0x90C0`), through Windows. A transfer that the SDK abandons leaves the same thing behind.
+2. Start the SDK and connect.
+3. Read a few settings.
+
+| | |
+|---|---|
+| Result | The SDK hung in **5 of 5** tries, 0.5 to 1 second after connecting, while reading the choices for the shutter speed or the aperture |
+| SDK's log | It notices the picture right after connecting (`setCurrentImageOriginalName`, then event 12 to the app), and logs nothing more |
+| Memory dump | The thread that called the SDK waits for a lock inside `ControlServiceLayer.dll` (called from +0x1dffe). **That is the same place as in hang 2.** |
+| Afterwards | The app replaced the camera process, and the second connect worked each time. The first SDK session seems to have taken the picture away before it hung. |
+| Evidence | `.local/failures/2026-12-17T21-29-46_hang` to `21-32-13_hang` |
+
+**The fix:** delete what the camera holds before connecting. The SDK lists a capability for that (`DeleteDramImage`), but not for the Z5 II. So the camera process has a second mode that doesn't load the SDK at all. It sends the camera's own command, `DeleteImagesInSdram` (`0x90C3`, with 0 for "all"), through Windows' interface for portable devices:
+
+```
+nikcam.exe mtp 0x90C3 0
+```
+
+| | Hung after connecting |
+|---|---|
+| Picture left in memory, no delete | 5 of 5 |
+| Picture left in memory, delete first | 0 of 7 |
+
+The app now does this before every connect, including the reconnect after a failure (`clear_memory` in `nikcontrol/camera.py`). It takes about a second. If the camera refuses, the app says so and connects anyway. `get_diagnostics` shows the camera's last answer.
+
+**What this means for hang 2:** both hangs wait at the same lock, and both involve a picture that the SDK was in the middle of collecting. So they are probably one bug, in the SDK's handling of pictures in the camera's memory. Whether the delete would also have freed the camera after hang 2 isn't known. There, a new session connected without hanging, but no picture arrived any more, and only switching the camera off and on helped. The delete is now sent in that situation too, so the next occurrence will show it.
+
+**A side effect to know about:** a picture that was taken but not yet collected when the app connects is deleted, not downloaded.
 
 ---
 
