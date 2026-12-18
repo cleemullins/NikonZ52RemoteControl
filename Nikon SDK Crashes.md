@@ -216,7 +216,9 @@ In the dump, the thread that called the SDK waits inside `ControlServiceLayer.dl
 
 **What it caused:** the camera itself was left in a bad state. A new camera process connects, reads and changes settings, and moves the focus, but no picture arrives any more.
 
-**What didn't help:** disconnecting and connecting again, a new camera process, and a 200 second rest. Switching the camera off and on hasn't been tried yet.
+**What didn't help:** disconnecting and connecting again, a new camera process, and a 200 second rest.
+
+**What fixed it:** switching the camera off and on. The app can't do that by itself, so this failure stops an unattended run.
 
 ---
 
