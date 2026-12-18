@@ -6,7 +6,7 @@ A record of the crashes inside Nikon's Remote SDK that this project has run into
 
 | | |
 |---|---|
-| Crashes so far | 4, on 2026-12-16 and 2026-12-17, plus one [hang](#hang-1-2026-12-17-0009) |
+| Crashes so far | 4, on 2026-12-16 and 2026-12-17, plus two hangs ([1](#hang-1-2026-12-17-0009), [2](#hang-2-2026-12-17-123937)) |
 | Fault | The SDK's USB worker thread uses a Windows Portable Devices object that appears to have been freed already |
 | Where | `NkdPTP.dll` > `NkRoyalmile.dll` (`SendCommand`) > `PortableDeviceApi.dll` > `PortableDeviceTypes.dll` |
 | Root cause | **Not confirmed** |
@@ -190,6 +190,33 @@ Crashing thread:
 - A start that hangs is recorded like any other failure, and tried once more.
 
 No memory dump was saved, so what the cleanup was waiting for isn't known.
+
+---
+
+## Hang 2: 2026-12-17 12:39:37
+
+| | |
+|---|---|
+| Running for | 3 h 31 min, during a long unattended series (focus stacks, one RAW picture every few seconds) |
+| Doing | Transferring a picture to the computer, live view on |
+| Kind | The transfer stopped partway. The next command then never returned. |
+
+**What happened**, from the SDK's log and ours:
+
+| Time | |
+|---|---|
+| 12:39:36.724 | `StartShooting`. It returns success after 62 ms. |
+| 12:39:37.715 to 37.775 | The SDK's pre-read thread fetches a part of the picture (`CmdGetPicture`, `GetPartObjct`, 8 MB requested). The call succeeds. |
+| 12:39:37.792 | The same thread logs `CmdGetPicture waiting lock`. **This is the last line in the SDK's log.** |
+| 12:40:36.798 | The app gives up waiting for the picture after 60 seconds. |
+| 12:40:46.829 | The app asks for `Lens Information`, which normally takes no time. The call never returns. |
+| 12:40:57 | The app saves a memory dump and replaces the camera process. |
+
+In the dump, the thread that called the SDK waits inside `ControlServiceLayer.dll` (called from +0x1dffe), and so does one of the SDK's own threads (called from +0x1ddae, through `msvcp140.dll`). That fits a lock that is never released, but which thread held it isn't known. Unlike in the crashes, no thread was in `PortableDeviceApi.dll` or `PortableDeviceTypes.dll`.
+
+**What it caused:** the camera itself was left in a bad state. A new camera process connects, reads and changes settings, and moves the focus, but no picture arrives any more.
+
+**What didn't help:** disconnecting and connecting again, a new camera process, and a 200 second rest. Switching the camera off and on hasn't been tried yet.
 
 ---
 
